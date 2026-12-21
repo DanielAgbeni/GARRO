@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GARRO v2 — Unified NOC Traffic Engineering Studio</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b31;
+      --border: #233154;
+      --text: #e6edf8;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: #0f1629;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.02em; }
+    .brand span { color: var(--accent); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, input[type="text"], button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-size: 0.85rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.success { background: #15803d; border-color: #22c55e; }
+    button.danger { background: #991b1b; border-color: #ef4444; }
+    main {
+      display: grid;
+      grid-template-columns: 290px 1fr 330px;
+      gap: 14px;
+      padding: 14px;
+      max-width: 1750px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1200px) { main { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 0.9rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+    }
+    #topo-svg {
+      width: 100%;
+      height: 430px;
+      background: #090e1c;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 7px 6px; text-align: right; border-bottom: 1px solid var(--border); }
+    th:first-child, td:first-child { text-align: left; font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      background: #1e293b;
+      color: var(--accent);
+    }
+    .advisor-box {
+      background: #1e2612;
+      border: 1px solid var(--warn);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      display: none;
+    }
+    .bar-track {
+      height: 8px;
+      background: #090e1c;
+      border-radius: 4px;
+      overflow: hidden;
+      margin: 4px 0 8px;
+    }
+    .bar-fill { height: 100%; background: var(--accent); }
+    pre {
+      background: #090e1c;
+      padding: 9px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      overflow-x: auto;
+      color: #cbd5e1;
+      max-height: 200px;
+    }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">GARRO <span>v2</span> — Unified NOC Traffic Engineering Studio</div>
+    <div class="toolbar">
+      <select id="topo-select" aria-label="Topology selector">
+        <option value="wa_interconnect">West-Africa Subsea + IXPN + Equinix/MainOne</option>
+        <option value="cloud_leaf_spine">MDXi Cloud/AI Leaf-Spine Pod (k=4)</option>
+        <option value="geant2">GEANT2 European Backbone</option>
+      </select>
+      <select id="mode-select" aria-label="Trust mode selector">
+        <option value="autonomous">Mode 3: Autonomous Closed-Loop</option>
+        <option value="advisor">Mode 2: NOC Shadow Advisor (Human-in-Loop)</option>
+      </select>
+      <button id="btn-play" class="primary">Play Live</button>
+      <button id="btn-step">Step +1 Tick</button>
+      <span id="tick-badge" class="badge">Tick 0</span>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <div class="card">
+        <h3>SLA &amp; Peering Intent</h3>
+        <select id="preset-select" style="width:100%;margin-bottom:8px;">
+          <option value="balanced">Preset: Balanced Production NOC</option>
+          <option value="ixpn_cost_saver">Preset: IXPN Local Peering Cost Saver</option>
+          <option value="subsea_emergency">Preset: Subsea Cut Zero-Loss Emergency</option>
+          <option value="low_latency">Preset: Ultra-Low Latency Fintech/VoIP</option>
+          <option value="bulk_dc_sync">Preset: Bulk Cloud/AI AllReduce Sync</option>
+        </select>
+        <input id="intent-input" type="text" placeholder="Or type operator intent..." style="width:100%;margin-bottom:8px;" />
+        <button id="btn-intent" class="primary" style="width:100%;">Apply Operator Policy</button>
+        <div id="pref-readout" class="muted" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="card">
+        <h3>Fault &amp; Subsea Stress Scenarios</h3>
+        <div id="fault-buttons" style="display:flex;flex-direction:column;gap:7px;"></div>
+        <button id="btn-heal" style="width:100%;margin-top:8px;">Restore All Physical Links</button>
+        <p class="muted" style="margin:8px 0 0;">Tip: Click any link on the topology map to toggle an instant fiber/subsea cut.</p>
+      </div>
+
+      <div class="card">
+        <h3>Mode 1: BYO Telemetry CSV Replay</h3>
+        <input id="csv-file" type="file" accept=".csv,.json" style="width:100%;font-size:0.78rem;margin-bottom:8px;" />
+        <button id="btn-upload" style="width:100%;">Run What-If CSV Audit</button>
+      </div>
+    </section>
+
+    <section>
+      <div id="advisor-banner" class="advisor-box">
+        <strong>Shadow Advisor Pending Approval:</strong>
+        <div id="advisor-text" class="muted" style="margin:6px 0;"></div>
+        <button id="btn-approve" class="success">Approve Split Update</button>
+        <button id="btn-reject" class="danger">Hold Current Route</button>
+      </div>
+
+      <div class="card">
+        <h3>Live GARRO v2 Fabric Heatmap <span id="fault-badge" class="badge">Nominal</span></h3>
+        <svg id="topo-svg" viewBox="0 0 900 430"></svg>
+      </div>
+
+      <div class="card">
+        <h3>Synchronized 5-Policy Production NOC KPIs</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Policy</th>
+              <th>Mean Lat</th>
+              <th>P99 Lat</th>
+              <th>Max Util (MLU)</th>
+              <th>Pkt Loss</th>
+              <th>SLA Viol</th>
+              <th>Flaps</th>
+              <th>Transit $/hr</th>
+              <th>IXPN Local</th>
+            </tr>
+          </thead>
+          <tbody id="kpi-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="card">
+        <h3>Gray-Box Decision Explainer</h3>
+        <div id="decision-meta" class="muted">Press Step or Play to inspect active elephant split weights.</div>
+        <div id="path-bars" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h3>OpenFlow 1.3 OFPGT_SELECT Group Plan</h3>
+        <pre id="of-plan-pre">{}</pre>
+      </div>
+
+      <div class="card" id="replay-card" style="display:none;">
+        <h3>What-If Telemetry Audit</h3>
+        <pre id="replay-pre"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let topoMeta = null;
+    let playing = false;
+    let timer = null;
+
+    function escHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function utilColor(u, up) {
+      if (!up) return "#64748b";
+      if (u < 45) return "#22c55e";
+      if (u < 75) return "#38bdf8";
+      if (u < 90) return "#f59e0b";
+      return "#ef4444";
+    }
+
+    async function api(path, method = "GET", body = null) {
+      const opts = { method, headers: {} };
+      if (body) {
+        opts.headers["Content-Type"] = "application/json";
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, opts);
+      return res.json();
+    }
+
+    async function loadTopology() {
+      topoMeta = await api("/api/topology");
+      const fb = document.getElementById("fault-buttons");
+      fb.innerHTML = "";
+      Object.entries(topoMeta.fault_scenarios || {}).forEach(([key, spec]) => {
+        const btn = document.createElement("button");
+        btn.className = "danger";
+        btn.textContent = spec.title;
+        btn.onclick = async () => {
+          await api("/api/fault", "POST", { scenario: key });
+          await stepOnce();
+        };
+        fb.appendChild(btn);
+      });
+      const state = await api("/api/state");
+      renderState(state);
+    }
+
+    function renderTopology(state) {
+      const svg = document.getElementById("topo-svg");
+      if (!topoMeta) return;
+      const W = 900, H = 430;
+      const nodeMap = {};
+      topoMeta.nodes.forEach(n => { nodeMap[n.id] = n; });
+      const garroLinks = (state.links && state.links["GARRO-v2"]) || [];
+
+      let html = "";
+      garroLinks.forEach((ls, idx) => {
+        const meta = topoMeta.edges[idx] || ls;
+        const a = nodeMap[ls.u], b = nodeMap[ls.v];
+        if (!a || !b) return;
+        const x1 = 45 + a.x * (W - 90), y1 = 32 + a.y * (H - 64);
+        const x2 = 45 + b.x * (W - 90), y2 = 32 + b.y * (H - 64);
+        const col = utilColor(ls.utilization_pct, ls.up);
+        const dash = ls.up ? "" : 'stroke-dasharray="6,5"';
+        html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${ls.up ? 3.2 : 2}" ${dash} style="cursor:pointer" onclick="toggleLink(${Number(ls.u)},${Number(ls.v)})"><title>${escHtml(meta.cable_system)}: ${escHtml(ls.utilization_pct)}% util, ${escHtml(ls.loss_pct)}% loss</title></line>`;
+      });
+
+      topoMeta.nodes.forEach(n => {
+        const cx = 45 + n.x * (W - 90), cy = 32 + n.y * (H - 64);
+        const fill = n.role === "ixp" ? "#eab308" : (n.role === "europe_hub" ? "#a855f7" : "#38bdf8");
+        html += `<circle cx="${cx}" cy="${cy}" r="8" fill="${fill}" stroke="#0b1020" stroke-width="2"><title>${escHtml(n.label)}</title></circle>`;
+        html += `<text x="${cx}" y="${cy - 12}" fill="#e2e8f0" font-size="10" text-anchor="middle">${escHtml(n.code)}</text>`;
+      });
+      svg.innerHTML = html;
+    }
+
+    window.toggleLink = async function(u, v) {
+      await api("/api/link/toggle", "POST", { u, v });
+      const st = await api("/api/state");
+      renderState(st);
+    };
+
+    function renderState(state) {
+      document.getElementById("tick-badge").textContent = `Tick ${state.tick}`;
+      document.getElementById("fault-badge").textContent = state.active_fault || "Nominal";
+      const p = state.preference || {};
+      document.getElementById("pref-readout").textContent =
+        `Active α: Lat ${(p.alpha_latency||0).toFixed(2)} | Loss ${(p.alpha_loss||0).toFixed(2)} | MLU ${(p.alpha_mlu||0).toFixed(2)} | Cost ${(p.alpha_cost||0).toFixed(2)} | Flap ${(p.alpha_flap||0).toFixed(2)}`;
+
+      renderTopology(state);
+
+      const tbody = document.getElementById("kpi-tbody");
+      tbody.innerHTML = "";
+      Object.entries(state.kpis || {}).forEach(([name, k]) => {
+        const hi = name === "GARRO-v2" ? 'style="color:#38bdf8;"' : "";
+        tbody.innerHTML += `<tr ${hi}>
+          <td>${escHtml(name)}</td>
+          <td>${escHtml(k.mean_latency_ms)} ms</td>
+          <td>${escHtml(k.p99_latency_ms)} ms</td>
+          <td>${escHtml(k.mlu_pct)}%</td>
+          <td>${escHtml(k.packet_loss_pct)}%</td>
+          <td>${escHtml(k.sla_violation_pct)}%</td>
+          <td>${escHtml(k.route_flaps)}</td>
+          <td>$${escHtml(k.transit_cost_usd)}</td>
+          <td>${escHtml(k.ixpn_localization_pct)}%</td>
+        </tr>`;
+      });
+
+      const adv = state.pending_recommendation;
+      const advBox = document.getElementById("advisor-banner");
+      if (adv) {
+        advBox.style.display = "block";
+        document.getElementById("advisor-text").textContent =
+          `${adv.src_code} → ${adv.dst_code} (${adv.demand_mbps} Mbps) | Proposed splits: [${adv.proposed_weights.join(", ")}] | Shield: ${adv.shield_reason}`;
+      } else {
+        advBox.style.display = "none";
+      }
+
+      const d = state.decision || {};
+      if (d.src_code) {
+        document.getElementById("decision-meta").innerHTML =
+          `<strong>${escHtml(d.src_code)} → ${escHtml(d.dst_code)}</strong> (${escHtml(d.demand_mbps)} Mbps) | Inference: <strong>${escHtml(d.inference_ms)} ms</strong> | Shield: <span class="badge">${escHtml(d.shield_reason)}</span>`;
+        const bars = document.getElementById("path-bars");
+        bars.innerHTML = "";
+        (d.candidate_paths || []).forEach((hops, idx) => {
+          const pct = Math.max(0, Math.min(100, Math.round((d.split_weights[idx] || 0) * 100)));
+          bars.innerHTML += `<div style="font-size:0.78rem;">P${idx + 1} (${pct}%): ${escHtml(hops.join(" → "))}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>`;
+        });
+        document.getElementById("of-plan-pre").textContent = JSON.stringify(d.openflow_group_plan || {}, null, 2);
+      }
+    }
+
+    async function stepOnce() {
+      const state = await api("/api/tick", "POST", { steps: 1 });
+      renderState(state);
+    }
+
+    document.getElementById("btn-step").onclick = stepOnce;
+    document.getElementById("btn-play").onclick = () => {
+      playing = !playing;
+      document.getElementById("btn-play").textContent = playing ? "Pause Live" : "Play Live";
+      if (playing) timer = setInterval(stepOnce, 900);
+      else clearInterval(timer);
+    };
+    document.getElementById("topo-select").onchange = async (e) => {
+      await api("/api/topology", "POST", { topology: e.target.value, leaf_spine_k: 4 });
+      await loadTopology();
+    };
+    document.getElementById("mode-select").onchange = async (e) => {
+      await api("/api/mode", "POST", { mode: e.target.value });
+    };
+    document.getElementById("preset-select").onchange = async (e) => {
+      await api("/api/intent", "POST", { intent: e.target.value });
+      const st = await api("/api/state");
+      renderState(st);
+    };
+    document.getElementById("btn-intent").onclick = async () => {
+      const val = document.getElementById("intent-input").value.trim() || document.getElementById("preset-select").value;
+      await api("/api/intent", "POST", { intent: val });
+      const st = await api("/api/state");
+      renderState(st);
+    };
+    document.getElementById("btn-heal").onclick = async () => {
+      await api("/api/fault/clear", "POST");
+      const st = await api("/api/state");
+      renderState(st);
+    };
+    document.getElementById("btn-approve").onclick = async () => {
+      await api("/api/advisor/approve", "POST");
+      await stepOnce();
+    };
+    document.getElementById("btn-reject").onclick = async () => {
+      await api("/api/advisor/reject", "POST");
+      const st = await api("/api/state");
+      renderState(st);
+    };
+    document.getElementById("btn-upload").onclick = async () => {
+      const inp = document.getElementById("csv-file");
+      if (!inp.files.length) return;
+      const fd = new FormData();
+      fd.append("file", inp.files[0]);
+      fd.append("topology", document.getElementById("topo-select").value);
+      const res = await fetch("/api/replay/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      document.getElementById("replay-card").style.display = "block";
+      document.getElementById("replay-pre").textContent = data.markdown || JSON.stringify(data, null, 2);
+    };
+
+    loadTopology().then(stepOnce);
+  </script>
+</body>
+</html>

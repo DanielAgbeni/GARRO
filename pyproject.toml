@@ -1,0 +1,121 @@
+[build-system]
+requires = ["hatchling>=1.22.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "garro"
+version = "2.0.0"
+description = "GARRO v2: Gray-Box Graph-Attention Safe Deep Reinforcement Learning for Hybrid Interconnection & Cloud Data Center SDN Traffic Engineering"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Daniel Oluwafemi Agbeni" }
+]
+keywords = [
+  "sdn",
+  "traffic-engineering",
+  "deep-reinforcement-learning",
+  "graph-transformer",
+  "safe-rl",
+  "ixp",
+  "data-center-networking",
+  "openflow"
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Telecommunications Industry",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: System :: Networking",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "torch>=2.2.0",
+  "numpy>=1.26.0",
+  "scipy>=1.11.0",
+  "networkx>=3.2",
+  "gymnasium>=0.29.1",
+  "pydantic>=2.6.0",
+  "pyyaml>=6.0.1",
+  "fastapi>=0.110.0",
+  "uvicorn>=0.29.0",
+  "python-multipart>=0.0.9",
+  "httpx>=0.27.0",
+  "python-dotenv>=1.0.1",
+  "rich>=13.7.0",
+  "typer>=0.12.0",
+]
+
+[project.optional-dependencies]
+sdn = [
+  "os-ken>=2.8.0; sys_platform == 'linux'",
+  "eventlet>=0.35.0; sys_platform == 'linux'",
+]
+plots = [
+  "matplotlib>=3.8.0",
+]
+dev = [
+  "pytest>=8.1.0",
+  "pytest-cov>=5.0.0",
+  "pytest-asyncio>=0.23.6",
+  "ruff>=0.4.0",
+  "mypy>=1.10.0",
+  "types-PyYAML>=6.0.12",
+  "matplotlib>=3.8.0",
+]
+docs = [
+  "mkdocs-material>=9.5.0",
+]
+
+[project.scripts]
+garro = "garro.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/DanielAgbeni/GARRO"
+Repository = "https://github.com/DanielAgbeni/GARRO"
+Documentation = "https://danielagbeni.github.io/GARRO/"
+Issues = "https://github.com/DanielAgbeni/GARRO/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/garro"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra -q"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["garro"]
+omit = ["src/garro/sdn/mininet_runner.py", "src/garro/sdn/osken_app.py"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["E501", "S101", "S311"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Typer / FastAPI declare CLI options and request params via call-in-default by design.
+extend-immutable-calls = [
+  "typer.Option",
+  "typer.Argument",
+  "fastapi.File",
+  "fastapi.Form",
+  "fastapi.Depends",
+]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = false
+warn_unused_configs = true
+ignore_missing_imports = true

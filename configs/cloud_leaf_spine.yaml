@@ -1,0 +1,30 @@
+seed: 42
+
+preference:
+  alpha_latency: 0.32
+  alpha_loss: 0.25
+  alpha_mlu: 0.30
+  alpha_cost: 0.03
+  alpha_flap: 0.10
+
+twin:
+  topology: "cloud_leaf_spine"
+  leaf_spine_k: 4
+  k_paths: 4
+  max_steps: 96
+  buffer_capacity_pkts: 64
+  tick_seconds: 0.25
+  telemetry_lag_ticks: 2
+  telemetry_noise_std: 0.015
+  flow_persistence: 0.72
+  elephant_prob: 0.22
+  elephant_threshold_mbps: 800.0
+  burst_volatility_window: 6
+  load_scale: 1.10
+  active_commodities_per_tick: 8
+  enable_fault_events: true
+
+ppo:
+  sla_max_loss_pct: 0.35
+  sla_max_p99_ms: 15.0
+  randomize_preferences: true

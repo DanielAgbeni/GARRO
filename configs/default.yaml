@@ -1,0 +1,64 @@
+seed: 42
+
+preference:
+  alpha_latency: 0.28
+  alpha_loss: 0.24
+  alpha_mlu: 0.26
+  alpha_cost: 0.12
+  alpha_flap: 0.10
+
+twin:
+  topology: "wa_interconnect"
+  leaf_spine_k: 4
+  k_paths: 4
+  max_steps: 96
+  buffer_capacity_pkts: 64
+  tick_seconds: 1.0
+  telemetry_lag_ticks: 2
+  telemetry_noise_std: 0.02
+  flow_persistence: 0.76
+  elephant_prob: 0.18
+  elephant_threshold_mbps: 500.0
+  burst_volatility_window: 8
+  load_scale: 1.0
+  active_commodities_per_tick: 8
+  enable_fault_events: true
+
+shield:
+  max_safe_utilization: 0.92
+  flap_hysteresis_gain: 0.03
+  min_hold_ticks: 2
+  enable_fast_failover: true
+
+model:
+  node_feat_dim: 8
+  edge_feat_dim: 7
+  pref_dim: 5
+  hidden_dim: 128
+  num_heads: 4
+  num_layers: 3
+  dropout: 0.10
+
+ppo:
+  lr_actor: 0.00025
+  lr_critic: 0.0005
+  lr_lagrange: 0.04
+  gamma: 0.96
+  gae_lambda: 0.95
+  clip_epsilon: 0.15
+  update_epochs: 4
+  batch_size: 64
+  rollout_steps: 256
+  entropy_coef: 0.015
+  target_kl: 0.03
+  sla_max_loss_pct: 0.50
+  sla_max_p99_ms: 115.0
+  randomize_preferences: true
+
+intent:
+  enabled: false
+  provider: "offline"
+  model: "llama-3.3-70b-versatile"
+  temperature: 0.1
+  timeout_seconds: 5.0
+  ollama_base_url: "http://127.0.0.1:11434"

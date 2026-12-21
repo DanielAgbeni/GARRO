@@ -1,0 +1,29 @@
+seed: 42
+
+preference:
+  alpha_latency: 0.25
+  alpha_loss: 0.25
+  alpha_mlu: 0.22
+  alpha_cost: 0.18
+  alpha_flap: 0.10
+
+twin:
+  topology: "wa_interconnect"
+  k_paths: 4
+  max_steps: 96
+  buffer_capacity_pkts: 80
+  tick_seconds: 1.0
+  telemetry_lag_ticks: 2
+  telemetry_noise_std: 0.02
+  flow_persistence: 0.80
+  elephant_prob: 0.20
+  elephant_threshold_mbps: 1000.0
+  burst_volatility_window: 8
+  load_scale: 1.05
+  active_commodities_per_tick: 10
+  enable_fault_events: true
+
+ppo:
+  sla_max_loss_pct: 0.40
+  sla_max_p99_ms: 115.0
+  randomize_preferences: true

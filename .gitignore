@@ -1,33 +1,41 @@
-# Python bytecode and cache
+# Byte-compiled / optimized / DLL files
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-env/
-venv/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
 .venv/
+venv/
 garro_env/
+ENV/
 
-# Deep Learning checkpoints and training artifacts
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Checkpoints, run artifacts, and local telemetry outputs
 checkpoints/
-*.pt
-*.pth
+runs/
+artifacts/
+evaluation_outputs/
+site/
 
-# Evaluation outputs and figures
-eval_results_*.png
-eval_results_*.csv
-training_curve_*.png
-
-# Operating system / IDE configurations
-.idea/
-.vscode/
-.DS_Store
-Thumbs.db
-.gemini/
-.agents/
-
-# Local configuration / Environment variables
+# Secrets & local env
 .env
 .env.local
-.env.*.local
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Pytest / coverage / mypy / ruff caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
