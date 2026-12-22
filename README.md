@@ -86,29 +86,37 @@ Open **`http://127.0.0.1:8090`** to switch live between **West-Africa Subsea + I
 
 ---
 
-## Verified Benchmark Highlights
+## Verified Benchmark Highlights (Tesla T4 GPU Trained, 300 Episodes)
 
-All benchmarks run under synchronized episode seeds with **2-tick control-plane telemetry lag** against **OSPF**, **ECMP**, **Hedera (NSDI)**, **SSDO (USENIX NSDI '26)**, and an omniscient zero-lag **HiGHS LP-Oracle**.
+All benchmarks run under synchronized episode seeds with **2-tick control-plane telemetry lag** against **OSPF**, **ECMP**, **Hedera (NSDI)**, **SSDO (USENIX NSDI '26)**, and an omniscient zero-lag **HiGHS LP-Oracle**, using the trained `576,420`-parameter checkpoints (`garro_dcn_k4_v2_best.pt` and `garro_wa_v2_best.pt`, `2.33 MB` each).
 
-### Cloud Leaf-Spine Pod ($k=4$) — Spine Optic Failure
-| Policy | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | SLA Viol (%) | Route Flaps / Run | Key Takeaway |
-| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| **LP-Oracle** *(omniscient)* | 2.32 | 74.4% | 0.129% | 3.1% | 100.0 | Theoretical 0-lag lower bound |
-| **GARRO-v2** *(2-tick lag)* | **2.24** | **75.7%** | **0.178%** | **4.2%** | **32.7** | **-96.7% loss vs OSPF; -66% flaps vs Hedera** |
-| **ECMP** *(hardware hash)* | 2.25 | 84.0% | 0.400% | 17.7% | 18.0 | Blind to asymmetric brownouts |
-| **Hedera** *(greedy)* | 2.43 | 85.7% | 0.570% | 20.8% | 95.7 | Oscillates under stale telemetry |
-| **SSDO-NSDI26** | 2.32 | 88.2% | 0.748% | 20.8% | 127.0 | High control churn under lag |
-| **OSPF** *(shortest path)* | 2.48 | 105.4% | 5.367% | 60.4% | 43.3 | Severe core congestion |
+### Cloud Leaf-Spine Pod ($k=4$) — Spine Optic Failure (10 Episodes, 640 Ticks)
+| Policy | Mean Lat (ms) | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | SLA Viol (%) | Flaps / Run | Key Takeaway |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| **LP-Oracle** *(omniscient, 0-lag)* | 1.50 | 2.38 | 67.1% | 0.111% | 0.2% | 173.4 | Theoretical 0-lag lower bound |
+| **GARRO-v2** *(2-tick lag + shield)* | **1.53** | **2.25** | **70.5%** | **0.144%** | **1.9%** | **66.2** | **-96.8% loss vs OSPF; -61% flaps vs Hedera; -72% vs SSDO** |
+| **ECMP** *(hardware hash)* | 1.66 | 2.25 | 78.2% | 0.273% | 5.5% | 22.5 | Blind to asymmetric brownouts |
+| **Hedera** *(greedy)* | 1.51 | 2.53 | 76.5% | 0.253% | 7.5% | 170.0 | Oscillates under stale telemetry |
+| **SSDO-NSDI26** *(NSDI '26)* | 1.59 | 2.37 | 78.9% | 0.297% | 9.2% | 234.9 | High control churn under lag |
+| **OSPF** *(shortest path)* | 1.56 | 2.66 | 100.7% | 4.452% | 52.3% | 52.9 | Severe core congestion |
 
 ### West-Africa 24h CSV Replay (`wa_equinix_ixpn_24h_sample.csv`, `ixpn_cost_saver`)
-| Policy | P99 Latency (ms) | Max Link Util (%) | Packet Loss (%) | Flaps | Transit Cost |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **GARRO-v2** | **66.39** | **71.1%** | **3.464%** | **12.0** | **$200.83** |
-| **LP-Oracle** | 65.51 | 71.5% | 3.464% | 15.0 | $201.67 |
-| **OSPF** | 65.38 | 71.4% | 3.464% | 9.0 | $201.98 |
-| **ECMP** | 65.38 | 73.6% | 3.464% | 1.0 | $200.98 |
-| **Hedera** | 66.18 | 70.7% | 3.464% | 18.0 | $205.93 |
-| **SSDO-NSDI26** | 65.64 | 71.2% | 3.466% | 26.0 | $207.17 |
+| Policy | Mean Lat (ms) | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | Flaps | Transit Cost |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **GARRO-v2** | **30.37** | **66.38** | **69.4%** | **3.357%** | **13.0** | **$184.93** |
+| **LP-Oracle** | 30.31 | 65.51 | 69.8% | 3.357% | 16.0 | $185.82 |
+| **OSPF** | 30.29 | 65.36 | 69.9% | 3.357% | 9.0 | $186.07 |
+| **ECMP** | 30.29 | 65.36 | 72.2% | 3.357% | 1.0 | $184.97 |
+| **Hedera** | 30.60 | 66.16 | 69.4% | 3.357% | 18.0 | $190.38 |
+| **SSDO-NSDI26** | 30.67 | 65.65 | 69.5% | 3.359% | 27.0 | $191.88 |
+
+### Training Dynamics (Kaggle Tesla T4 GPU — 300 Episodes)
+
+![GARRO v2 Leaf-Spine k=4 Training Curve](docs/assets/dcn_training_curve.png)
+
+![GARRO v2 West-Africa Interconnect Training Curve](docs/assets/wa_training_curve.png)
+
+*See [docs/benchmarks.md](docs/benchmarks.md) for all 5 synchronized benchmark tables (including `lagos_abuja_fiber_cut`, `march_2024_subsea_cut`, zero-shot $k=4 \to 80$-switch $k=8$ transfer, and `<9 ms` Gate 4 zero-shot SLA steering) and [docs/engineering_notes.md](docs/engineering_notes.md) for full architecture and debugging notes.*
 
 ---
 
@@ -141,6 +149,8 @@ GARRO/
 ## Documentation & Industry Outreach
 
 - **Full Documentation Site:** Run `mkdocs serve` locally (or browse [docs/index.md](docs/index.md))
+- **Complete Engineering & Study Notes:** [docs/engineering_notes.md](docs/engineering_notes.md)
+- **Full GPU Benchmark & Zero-Shot Report:** [docs/benchmarks.md](docs/benchmarks.md)
 - **Bring-Your-Own-Telemetry Guide:** [docs/telemetry_replay.md](docs/telemetry_replay.md)
 - **MainOne / Equinix / IXPN Technical Brief & Pilot Guide:** [docs/industry/equinix_mainone_ixpn_brief.md](docs/industry/equinix_mainone_ixpn_brief.md)
 - **Cloud GPU Training Notebook:** [notebooks/garro_v2_cloud_gpu_training.ipynb](notebooks/garro_v2_cloud_gpu_training.ipynb)

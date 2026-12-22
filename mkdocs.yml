@@ -48,5 +48,6 @@ nav:
   - Architecture & Science: architecture.md
   - BYO Telemetry Replay: telemetry_replay.md
   - Benchmarks & Baselines: benchmarks.md
+  - Engineering & Study Notes: engineering_notes.md
   - Industry Brief (Equinix / MainOne / IXPN): industry/equinix_mainone_ixpn_brief.md
   - CLI & API Reference: api_reference.md
