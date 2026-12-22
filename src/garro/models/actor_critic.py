@@ -140,23 +140,37 @@ class PreferenceConditionedPathActorCritic(nn.Module):
             torch.cat([h_flow_exp, path_rep, h_pref_exp, pref_raw_exp], dim=-1)
         ).squeeze(-1)
 
-        # Physics-informed preference-aligned path prior:
-        # alpha = [alpha_latency, alpha_loss, alpha_mlu, alpha_cost, alpha_flap]
+        # Physics-informed preference-aligned path prior with relative candidate scaling:
+        # Normalizing each metric across valid candidate paths gives crisp O(1) contrast
+        # so shifting alpha_latency / alpha_loss / alpha_mlu / alpha_cost steers paths zero-shot.
+        valid = batch.valid_action_mask
+
+        def _rel_norm(metric: torch.Tensor, floor_span: float = 0.05) -> torch.Tensor:
+            m_pos = metric.masked_fill(~valid, 1e6)
+            m_min = m_pos.min(dim=1, keepdim=True).values
+            m_neg = metric.masked_fill(~valid, -1e6)
+            m_max = m_neg.max(dim=1, keepdim=True).values
+            span = torch.clamp(m_max - m_min, min=floor_span)
+            rel = (metric - m_min) / span
+            return torch.where(valid, torch.clamp(rel, 0.0, 2.0), torch.zeros_like(rel))
+
         alpha_lat = batch.preference[:, 0:1]
         alpha_loss = batch.preference[:, 1:2]
         alpha_mlu = batch.preference[:, 2:3]
         alpha_cost = batch.preference[:, 3:4]
         prior_penalty = (
-            alpha_lat * path_delay
-            + alpha_loss * (path_loss * 3.0)
-            + alpha_mlu * path_mlu_risk
-            + alpha_cost * path_cost
+            alpha_lat * _rel_norm(path_delay, floor_span=0.05)
+            + alpha_loss * (_rel_norm(path_loss, floor_span=0.02) * 1.6)
+            + alpha_mlu * (_rel_norm(path_mlu_risk, floor_span=0.08) * 1.4)
+            + alpha_cost * _rel_norm(path_cost, floor_span=0.05)
         )
-        prior_scale = torch.clamp(torch.exp(self.prior_log_scale), 0.5, 12.0)
-        raw_logits = attn_logits + mlp_logits - prior_scale * prior_penalty
-        raw_logits = torch.clamp(raw_logits, min=-15.0, max=15.0)
+        prior_scale = torch.clamp(torch.exp(self.prior_log_scale), 1.5, 8.0)
+        # Smoothly bound neural residual so Graph Transformer augments rather than swamps alpha
+        neural_residual = 3.5 * torch.tanh((attn_logits + mlp_logits) / 3.5)
+        raw_logits = neural_residual - prior_scale * prior_penalty
+        raw_logits = torch.clamp(raw_logits, min=-12.0, max=12.0)
 
-        masked_logits = raw_logits.masked_fill(~batch.valid_action_mask, -1e9)
+        masked_logits = raw_logits.masked_fill(~valid, -1e9)
 
         v_reward = self.reward_critic(
             torch.cat([z_global, h_flow, h_pref], dim=-1)

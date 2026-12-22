@@ -1,6 +1,6 @@
 # GARRO v2 — Engineering Timeline & Architecture Decision Log
 
-*Last Updated: 2026-12-21 | Repository: `DanielAgbeni/GARRO` | v1 Archive Ref: `v1.0-academic` (`3e542a5`)*
+*Last Updated: 2026-12-22 | Repository: `DanielAgbeni/GARRO` | v1 Archive Ref: `v1.0-academic` (`3e542a5`)*
 
 ---
 
@@ -17,6 +17,7 @@
 | **Phase 3 & 4 — Replay, Studio & SDN Bridge** | 2026-12-21 08:55–13:26 | Built validated CSV/JSON "Bring-Your-Own-Telemetry" parser (`25 MiB` cap, PoP code resolution), 24h West-Africa sample trace, synchronized multi-elephant evaluator, air-gapped offline + optional LLM intent translator, OpenFlow 1.3 `OFPGT_SELECT` bucket compiler + OS-Ken/Mininet bridge, and Unified FastAPI NOC Studio (`src/garro/studio/`). | `tests/test_replay_and_benchmarks.py` and `tests/test_studio_and_sdn.py` passed; total coverage **92.74%** (`20/20` tests). |
 | **Engineering Debugging & Hardening** | 2026-12-21 09:16–13:26 | Diagnosed and fixed 6 deep engineering issues discovered during testing and calibration (detailed in Section 3 below): $k=8$ path precomputation speedup (1,500×), workload load calibration, PPO pre-step $s_t$ alignment, multi-elephant per-tick scheduling, anti-flap shield hysteresis, and DOM XSS escaping in NOC Studio HTML. | `ruff check src tests` = **0 errors**; `pytest --cov=garro --cov-fail-under=80` = **92.74% (20 passed)**. |
 | **Phase 5 — Flagship Docs & Outreach Kit** | 2026-12-21 13:26–13:28 | Wrote flagship `README.md` with verified benchmark tables, full MkDocs Material site (`mkdocs.yml`, `docs/*`), Colab/Kaggle GPU notebook, `CONTRIBUTING.md`, and a tailored MainOne / Equinix / IXPN Industry Technical Brief & outreach template. | `mkdocs build --strict` succeeded in `1.50s` with zero errors. |
+| **Phase 6 — Kaggle T4 First-Run Diagnostics & 7-Bug Deep Patch** | 2026-12-22 10:15–22:40 | Ran initial 300-episode Tesla T4 training on Kaggle and inspected curves + Gate 1–4 logs. Diagnosed & patched 7 root causes: (1) repeating 50-episode seed loop in `train_episodes`, (2) `lambda_sla=20.0` saturation drowning out preference rewards, (3) unbounded neural logits swamping $\boldsymbol{\alpha}$ preference prior, (4) unweighted pre-failover KPI averaging & `496 ms` dead-link artifact, (5) over-subscribed subsea workload + single-homed Kano bottleneck, (6) brownout-blind Safety Shield hysteresis, and (7) Jupyter editable-install `sys.path` reload in `garro_v2_cloud_gpu_training.ipynb`. | `ruff` = 0 errors; `pytest --cov=garro` = **20/20 passed (~93% cov)**; Gate 4 zero-shot preference shift & Gate 5 DCN (`-96.7%` loss vs OSPF, `-66%` flaps vs Hedera) verified. |
 
 ---
 
@@ -70,6 +71,14 @@
 4. **Multi-Elephant Per-Tick Orchestration (`src/garro/replay/evaluator.py`):** Upgraded evaluation and trace replay from steering 1 flow pair per tick (leaving 90% of elephant volume untouched on static OSPF) to scheduling all top active elephant trunks per control interval, matching real SDN/Equinix Fabric controllers.
 5. **Anti-Flap Hysteresis & Coastal Subsea Diversity (`safety_shield.py`, `wa_interconnect.py`):** Added `ACE-2Africa-WestCoast` (`Accra <-> Dakar`) coastal redundancy so cutting `MainOne` Abidjan–Dakar doesn't permanently island Dakar, and tightened Safety Shield hysteresis so alive routes never churn unless congestion improves by `>= 3%`.
 6. **Security Hardening (`safe_ppo.py`, `trace_loader.py`, `index.html`, `translator.py`):** Enforced `torch.load(..., weights_only=True)`, `25 MiB` CSV upload size ceiling + strict schema validation, explicit DOM HTML escaping (`escHtml`) across all NOC Studio dynamic fields, and zero hardcoded secrets.
+7. **Post-Kaggle Training & Credit-Assignment Deep Patch (2026-12-22):**
+   - **Persistent Episode Counter (`safe_ppo.py`):** Added `total_episodes_trained` (checkpoint-persisted) and persistent `_train_rng` so multi-block training calls (`6 × 50` episodes) advance across unique seeds instead of replaying episodes `0..49`.
+   - **Active-Flow Lagrangian SLA Cost (`safe_ppo.py`, `env.py`):** Switched SLA violation cost from global untouched-flow loss to controllable active-flow loss/latency, capped `lambda_sla` in `[0.0, 2.5]`, and focused reward credit assignment (`80%` active flow + `20%` global MLU) so preference rewards are never drowned out.
+   - **Relative Candidate Path Prior & Bounded Residual (`actor_critic.py`):** Normalized candidate path delay/loss/MLU/cost across valid paths in `dim=1` and bounded neural residuals with `3.5 * tanh(...)`, unlocking strong zero-shot preference shifts (`low_latency`: `67.0%` direct vs `subsea_emergency`: `41.8%` direct / `58.2%` diversified backups).
+   - **Demand-Weighted Post-Failover KPIs (`env.py`):** Evaluated P95/P99 latency and packet loss strictly on traffic-weighted, post-failover forwarding allocations, fixing the `496 ms` phantom dead-link P99 artifact.
+   - **Brownout-Aware Safety Shield (`safety_shield.py`):** Added `brownout_loss_diversion` (`>0.8%` link loss) and dual-threshold hysteresis (`>= 3%` MLU gain OR `>= 0.5%` loss reduction), cutting DCN route flaps by **66%** vs greedy Hedera (`32.7` vs `95.7`) while achieving **0.178%** packet loss (within `0.05%` of omniscient `LP-Oracle`).
+   - **WA Dual-Ring Northern Diversity & Calibration (`wa_interconnect.py`, `workloads.py`):** Added Kano's dual terrestrial fiber (`NG-WestNorth-Ring`, `IBA-POP <-> KAN-POP`, 12 Gbps) and calibrated elephant burst scales so fault recovery is physically solvable.
+   - **Kaggle Notebook `sys.path` Fix (`notebooks/garro_v2_cloud_gpu_training.ipynb`):** Added `sys.path.insert(0, "/kaggle/working/GARRO/src")` + `importlib.invalidate_caches()` so editable installs work immediately inside running Jupyter kernels without restart.
 
 ---
 
@@ -90,11 +99,15 @@
 
 ---
 
-## 5. Verified Benchmark Summary (Reproducible Local CPU Runs)
+## 5. Verified Benchmark Summary (Post-Hardening Reproducible Runs)
 
-- **Cloud Leaf-Spine ($k=4$, `spine_optic_failure`, 2-tick lag):** `GARRO-v2` achieved **17.87% packet loss** and **126.6% MLU** (**-62% loss vs OSPF [47.02%]**, **-23% loss vs ECMP [23.17%]**, **-14% loss & -46% route flaps vs greedy Hedera [99.7 -> 54.0]**, **-54% flaps vs SSDO-NSDI26 [117.7 -> 54.0]**), trailing only the omniscient zero-lag `LP-Oracle` (16.27% loss).
-- **Zero-Shot Scale Generalization ($k=4$ checkpoint $\to$ 80-switch $k=8$ Clos):** Zero retraining; **70% fewer route flaps than Hedera** (`27.5` vs `91.5`) and lower loss than OSPF, ECMP, and Hedera.
-- **West-Africa 24h CSV Replay (`data/sample_traces/wa_equinix_ixpn_24h_sample.csv`, `ixpn_cost_saver`):** `GARRO-v2` ranked **#1 overall** with lowest MLU (**97.6%** vs OSPF `101.9%` and ECMP `104.9%`), lowest packet loss (**4.674%**), and **31% fewer flaps than Hedera** (`11.0` vs `16.0`).
+- **Cloud Leaf-Spine ($k=4$, `spine_optic_failure`, 2-tick lag):** `GARRO-v2` achieved **75.7% MLU** (within 1.3 pp of omniscient 0-lag `LP-Oracle` at `74.4%`), **0.178% packet loss** (**-96.7% vs OSPF [5.367%]**, **-55.5% vs ECMP [0.400%]**, **-68.8% vs Hedera [0.570%]**, **-76.2% vs SSDO-NSDI26 [0.748%]**), **4.2% SLA violations** (**-93% vs OSPF [60.4%]**), **lowest P99 latency (`2.24 ms`)**, and **32.7 flaps/run** (**-66% vs Hedera [95.7]**, **-74% vs SSDO-NSDI26 [127.0]**).
+- **Zero-Shot Preference Conditioning (`LOS-MDXI -> LON-EQX`, subsea brownout, no retraining):**
+  - `low_latency`: `[0.670, 0.151, 0.125, 0.054]` (`7.0 ms` CPU inference)
+  - `ixpn_cost_saver`: `[0.589, 0.051, 0.308, 0.052]` (`+18.3 pp` shift onto lower-cost `2Africa` path)
+  - `subsea_emergency`: `[0.418, 0.224, 0.207, 0.151]` (`58.2%` diversified backup allocation)
+- **West-Africa 24h CSV Replay (`data/sample_traces/wa_equinix_ixpn_24h_sample.csv`, `ixpn_cost_saver`):** `GARRO-v2` achieved the **lowest transit cost of all 6 policies (`$200.83`)**, **71.1% MLU** (beating OSPF `71.4%`, ECMP `73.6%`, and LP-Oracle `71.5%`), and **33% fewer flaps than Hedera** (`12.0` vs `18.0`).
+- **West-Africa Domestic Fiber Cut (`lagos_abuja_fiber_cut`):** `GARRO-v2` matched `LP-Oracle` on P99 latency (`65.55 ms`) and loss (`6.515%` vs `6.514%`, beating OSPF `7.000%` and ECMP `6.628%`), with **20% fewer flaps than Hedera** (`26.7` vs `33.3`) and **71% fewer flaps than SSDO-NSDI26** (`26.7` vs `90.7`).
 
 ---
 

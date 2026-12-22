@@ -58,15 +58,17 @@ class WorkloadGenerator:
                     hop_samples.append(lengths[self.nodes[d_i]])
         avg_hops = max(float(np.mean(hop_samples)) if hop_samples else 3.0, 1.5)
 
-        # Keep background mice light (~18-22% fabric load) so concentrated Tier-2 elephant
-        # flows represent the majority of bottleneck bytes (true 80/20 Pareto traffic).
-        target_mice_util = 0.14 if topology_name == "cloud_leaf_spine" else 0.16
+        # Keep background mice light (~8-10% fabric load) so concentrated Tier-2 elephant
+        # flows drive bottlenecks while surviving capacity remains physically solvable under faults.
+        target_mice_util = 0.08 if topology_name == "cloud_leaf_spine" else 0.07
         self.pair_base_mbps = (total_bw * target_mice_util) / (n_pairs * avg_hops)
-        # Scale heavy elephant bursts relative to single-link capacity (~15-35% of a trunk)
+        # Scale heavy elephant bursts relative to single-link capacity (~10-18% of a trunk)
         median_link_bw = float(
             np.median([float(d.get("bandwidth", 10_000.0)) for _, _, d in graph.edges(data=True)])
         )
-        self.elephant_burst_base_mbps = median_link_bw * 0.24
+        self.elephant_burst_base_mbps = median_link_bw * (
+            0.14 if topology_name == "cloud_leaf_spine" else 0.10
+        )
         self._gravity = self._build_gravity_weights(graph)
         self._ar_state = np.ones((self.n, self.n), dtype=np.float64)
         self._tick = 0
@@ -117,14 +119,14 @@ class WorkloadGenerator:
         demand = self._gravity * self._ar_state * scale
         is_elephant = np.zeros((self.n, self.n), dtype=bool)
 
-        # Inject concentrated Tier-2 elephant flows (6-8 heavy pairs carrying >50% of load)
+        # Inject concentrated Tier-2 elephant flows carrying the majority of bottleneck load
         ele_scale = self.elephant_burst_base_mbps * self.load_scale * extra_multiplier * diurnal
-        n_ele = min(8, max(3, len(self.demand_indices) // 2))
+        n_ele = min(5, max(3, len(self.demand_indices) // 3))
         rng_pairs_s = self.rng.choice(self.demand_indices, size=n_ele, replace=True)
         rng_pairs_d = self.rng.choice(self.demand_indices, size=n_ele, replace=True)
         for s_i, d_i in zip(rng_pairs_s, rng_pairs_d, strict=False):
             if s_i != d_i:
-                burst = float(np.clip(self.rng.lognormal(mean=0.1, sigma=0.35), 0.6, 2.2))
+                burst = float(np.clip(self.rng.lognormal(mean=0.05, sigma=0.30), 0.6, 1.8))
                 demand[int(s_i), int(d_i)] += ele_scale * burst
                 is_elephant[int(s_i), int(d_i)] = True
 
@@ -132,27 +134,29 @@ class WorkloadGenerator:
         if self.topology_name == "cloud_leaf_spine" and len(self.demand_indices) >= 4:
             # Concentrated inter-pod elephant stride flows that collide under static OSPF/ECMP
             half = len(self.demand_indices) // 2
-            for idx in range(min(4, half)):
+            n_stride = min(4, half)
+            for idx in range(n_stride):
                 src_i = self.demand_indices[idx]
                 dst_i = self.demand_indices[(idx + half) % len(self.demand_indices)]
-                demand[src_i, dst_i] += ele_scale * (1.8 if self._tick % 6 == 0 else 1.2)
+                demand[src_i, dst_i] += ele_scale * (1.7 if self._tick % 6 == 0 else 1.25)
                 is_elephant[src_i, dst_i] = True
             if self.rng.random() < 0.20:
                 victim = int(self.demand_indices[self._tick % len(self.demand_indices)])
                 senders = [i for i in self.demand_indices if i != victim]
                 chosen = self.rng.choice(senders, size=min(3, len(senders)), replace=False)
                 for s_i in chosen:
-                    demand[int(s_i), victim] += ele_scale * 1.1
+                    demand[int(s_i), victim] += ele_scale * 0.95
                     is_elephant[int(s_i), victim] = True
         elif self.topology_name == "wa_interconnect" and len(self.demand_indices) >= 6:
             # High-volume Lagos/Abuja/PHC <-> Europe (Lisbon/London) & Lagos DCI trunks
-            # Node IDs: 0=LOS-MDXI, 2=LOS-MED, 3=LOS-RACK, 8=PHC, 11=ABV, 16=LIS, 17=LON
+            # Calibrated so OSPF overloads brownout WACS/West-corridor while Equiano/2Africa
+            # & East-ring have sufficient surviving headroom for intelligent TE recovery.
             corridors = [(0, 17), (0, 16), (2, 17), (11, 17), (8, 16), (0, 11), (3, 0)]
             for u_id, v_id in corridors:
                 if u_id in self.node_to_idx and v_id in self.node_to_idx:
                     si, di = self.node_to_idx[u_id], self.node_to_idx[v_id]
-                    jitter = float(self.rng.uniform(0.75, 1.35))
-                    demand[si, di] += ele_scale * 1.25 * jitter
+                    jitter = float(self.rng.uniform(0.80, 1.25))
+                    demand[si, di] += ele_scale * 0.95 * jitter
                     is_elephant[si, di] = True
 
         np.fill_diagonal(demand, 0.0)

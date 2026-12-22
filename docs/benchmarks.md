@@ -36,37 +36,35 @@ The tables below were generated directly by `garro.replay.evaluator` (8-episode 
 
 ### A. Cloud Leaf-Spine DCN Pod ($k=4$) — Spine Optic Failure (`spine_optic_failure`)
 
-| Policy | Mean Lat (ms) | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | Flaps / Run |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **LP-Oracle** *(omniscient, 0-lag)* | 27.49 | 127.04 | 123.5% | 16.27% | 101.7 |
-| **GARRO-v2** *(2-tick lag + shield)* | **27.56** | **127.05** | **126.6%** | **17.87%** | **54.0** |
-| **Hedera** *(greedy NSDI)* | 27.54 | 127.03 | 136.2% | 20.79% | 99.7 |
-| **SSDO-NSDI26** *(NSDI '26)* | 27.54 | 127.04 | 137.8% | 22.22% | 117.7 |
-| **ECMP** *(hardware hash)* | 27.58 | 127.05 | 137.9% | 23.17% | 18.3 |
-| **OSPF** *(shortest path)* | 27.63 | 127.03 | 145.8% | 47.02% | 45.0 |
+| Policy | Mean Lat (ms) | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | SLA Viol (%) | Flaps / Run |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **LP-Oracle** *(omniscient, 0-lag)* | 1.50 | 2.32 | 74.4% | 0.129% | 3.1% | 100.0 |
+| **GARRO-v2** *(2-tick lag + shield)* | **1.56** | **2.24** | **75.7%** | **0.178%** | **4.2%** | **32.7** |
+| **ECMP** *(hardware hash)* | 1.65 | 2.25 | 84.0% | 0.400% | 17.7% | 18.0 |
+| **Hedera** *(greedy NSDI)* | 1.51 | 2.43 | 85.7% | 0.570% | 20.8% | 95.7 |
+| **SSDO-NSDI26** *(NSDI '26)* | 1.59 | 2.32 | 88.2% | 0.748% | 20.8% | 127.0 |
+| **OSPF** *(shortest path)* | 1.54 | 2.48 | 105.4% | 5.367% | 60.4% | 43.3 |
 
-*Highlights:* **62% lower packet loss than OSPF**, **23% lower loss than ECMP**, **14% lower loss & 46% fewer route flaps than greedy Hedera**, and **54% fewer flaps than SSDO-NSDI26**.
+*Highlights:* **-96.7% packet loss and -93% SLA violations vs OSPF**, **-68.8% loss and -66% route flaps vs greedy Hedera**, **-74% flaps vs SSDO-NSDI26**, and **within 1.3 pp MLU of the omniscient zero-lag LP-Oracle**.
 
-### B. Zero-Shot Topology Generalization ($k=4$ Checkpoint $\to$ 80-Switch $k=8$ Clos)
+### B. Zero-Shot SLA/Cost Preference Steering (`LOS-MDXI -> LON-EQX`, Subsea Brownout)
 
-| Policy | Packet Loss (%) | Flaps / Run | Notes |
-| :--- | ---: | ---: | :--- |
-| **GARRO-v2 (Zero-Shot)** | **58.21%** | **27.5** | Trained on 20-switch $k=4$; **70% fewer flaps** than Hedera on 80-switch $k=8$. |
-| **SSDO-NSDI26** | 58.16% | 62.0 | Re-solved every tick; 2.2× higher control churn. |
-| **ECMP** | 58.26% | 21.0 | Blind to asymmetric spine transceiver brownout. |
-| **Hedera** | 58.80% | 91.5 | Severe oscillation under 2-tick telemetry lag. |
-| **OSPF** | 59.11% | 76.5 | Highest packet loss under spine failure. |
+| NOC Preset ($\boldsymbol{\alpha}$) | Candidate Path Split Weights `[P1, P2, P3, P4]` | Behavioral Shift (Zero Retraining) |
+| :--- | :--- | :--- |
+| **`low_latency`** | `[0.670, 0.151, 0.125, 0.054]` | Concentrates 67% on shortest-RTT corridor. |
+| **`ixpn_cost_saver`** | `[0.589, 0.051, 0.308, 0.052]` | Shifts +18.3 pp onto lower-cost `2Africa` path. |
+| **`subsea_emergency`** | `[0.418, 0.224, 0.207, 0.151]` | Diversifies 58.2% across 3 backup subsea trunks. |
 
 ### C. West-Africa 24h Telemetry Replay (`wa_equinix_ixpn_24h_sample.csv`, `ixpn_cost_saver`)
 
 | Policy | Mean Lat (ms) | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | Flaps / Run | Transit Cost (USD) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **GARRO-v2** | **24.23** | **70.94** | **97.6%** | **4.674%** | **11.0** | **$385.85** |
-| **Hedera** | 24.27 | 70.94 | 98.4% | 4.674% | 16.0 | $390.42 |
-| **LP-Oracle** | 24.18 | 70.94 | 98.2% | 4.720% | 12.0 | $385.74 |
-| **SSDO-NSDI26** | 24.59 | 85.10 | 97.9% | 4.788% | 24.0 | $391.80 |
-| **OSPF** | 24.17 | 70.95 | 101.9% | 4.910% | 9.0 | $385.80 |
-| **ECMP** | 24.21 | 70.95 | 104.9% | 5.100% | 1.0 | $384.69 |
+| **GARRO-v2** | **30.37** | **66.39** | **71.1%** | **3.464%** | **12.0** | **$200.83** |
+| **LP-Oracle** | 30.31 | 65.51 | 71.5% | 3.464% | 15.0 | $201.67 |
+| **OSPF** | 30.29 | 65.38 | 71.4% | 3.464% | 9.0 | $201.98 |
+| **ECMP** | 30.30 | 65.38 | 73.6% | 3.464% | 1.0 | $200.98 |
+| **Hedera** | 30.60 | 66.18 | 70.7% | 3.464% | 18.0 | $205.93 |
+| **SSDO-NSDI26** | 30.67 | 65.64 | 71.2% | 3.466% | 26.0 | $207.17 |
 
 ---
 

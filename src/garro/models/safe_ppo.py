@@ -109,6 +109,8 @@ class SafeLagrangianPPOAgent:
         )
 
         self.lambda_sla: float = 0.0
+        self.total_episodes_trained: int = 0
+        self._train_rng = np.random.default_rng(self.cfg.seed)
         self._compilers: dict[tuple[int, int, int], TopologyTensorCompiler] = {}
 
     def _get_compiler(self, twin: StatefulRoutingTwin) -> TopologyTensorCompiler:
@@ -169,6 +171,7 @@ class SafeLagrangianPPOAgent:
                 demand_mbps=twin.current_demand_mbps,
                 prev_weights=prev_w,
                 steps_since_last_change=twin.step_count - last_chg,
+                link_loss_ratio=twin.observed_packet_loss,
             )
             final_w = shield_res.weights
             intervened = shield_res.intervened
@@ -205,7 +208,6 @@ class SafeLagrangianPPOAgent:
         progress_callback: Callable[[int, float, float], None] | None = None,
     ) -> dict[str, Any]:
         """Train Preference-Conditioned Safe Lagrangian PPO in the stateful Digital Twin."""
-        rng = np.random.default_rng(self.cfg.seed)
         compiler = self._get_compiler(twin)
 
         buf_snaps: list[GraphTensorBatch] = []
@@ -223,11 +225,13 @@ class SafeLagrangianPPOAgent:
 
         for ep in range(episodes):
             if self.cfg.ppo.randomize_preferences:
-                ep_pref = SLAPreference.sample_dirichlet(rng)
+                ep_pref = SLAPreference.sample_dirichlet(self._train_rng)
             else:
                 ep_pref = self.cfg.preference.normalized()
 
-            twin.reset(seed=self.cfg.seed + ep, options={"preference": ep_pref})
+            ep_seed = self.cfg.seed + self.total_episodes_trained
+            self.total_episodes_trained += 1
+            twin.reset(seed=ep_seed, options={"preference": ep_pref})
             done = False
             ep_r = 0.0
             ep_loss_acc: list[float] = []
@@ -258,9 +262,16 @@ class SafeLagrangianPPOAgent:
                 _, r, terminated, truncated, info = twin.step(exec_split)
                 done = bool(terminated or truncated)
                 kpis = info["kpis"]
+                # Evaluate Lagrangian SLA cost strictly on controllable active-flow outcomes
+                # so background untouched flows never saturate lambda_sla or drown out alpha.
+                active_loss_excess = max(
+                    0.0, kpis["active_flow_loss_pct"] - self.cfg.ppo.sla_max_loss_pct
+                )
+                active_lat_excess = max(
+                    0.0, kpis["active_flow_latency_ms"] - self.cfg.ppo.sla_max_p99_ms
+                )
                 sla_cost = float(
-                    max(0.0, kpis["packet_loss_pct"] - self.cfg.ppo.sla_max_loss_pct)
-                    + max(0.0, (kpis["p99_latency_ms"] - self.cfg.ppo.sla_max_p99_ms) / 25.0)
+                    np.clip(active_loss_excess / 5.0 + active_lat_excess / 40.0, 0.0, 2.0)
                 )
 
                 # Store exact pre-step state s_t in rollout buffer (on-policy PPO alignment)
@@ -350,16 +361,18 @@ class SafeLagrangianPPOAgent:
             cost_arr, vc_arr, done_arr, 0.0, self.cfg.ppo.gamma, self.cfg.ppo.gae_lambda
         )
 
-        # Dual ascent on Lagrange SLA multiplier
+        # Smooth bounded dual ascent on Lagrange SLA multiplier (never drowns out adv_r)
         mean_violation = float(np.mean(cost_arr))
-        if mean_violation > 0.0:
+        if mean_violation > 0.05:
             self.lambda_sla = float(
-                np.clip(self.lambda_sla + self.cfg.ppo.lr_lagrange * mean_violation, 0.0, 20.0)
+                np.clip(self.lambda_sla + self.cfg.ppo.lr_lagrange * mean_violation, 0.0, 2.5)
             )
         else:
             self.lambda_sla = float(max(0.0, self.lambda_sla - 0.5 * self.cfg.ppo.lr_lagrange))
 
-        combined_adv = (adv_r - self.lambda_sla * adv_c) / (1.0 + self.lambda_sla)
+        adv_r_norm = (adv_r - adv_r.mean()) / (adv_r.std() + 1e-8)
+        adv_c_norm = (adv_c - adv_c.mean()) / (adv_c.std() + 1e-8)
+        combined_adv = adv_r_norm - 0.35 * self.lambda_sla * adv_c_norm
         combined_adv = (combined_adv - combined_adv.mean()) / (combined_adv.std() + 1e-8)
 
         n_samples = len(snaps)
@@ -434,6 +447,7 @@ class SafeLagrangianPPOAgent:
             "version": "2.0.0",
             "config": self.cfg.model_dump(),
             "lambda_sla": float(self.lambda_sla),
+            "total_episodes_trained": int(self.total_episodes_trained),
             "encoder_state": self.encoder.state_dict(),
             "ac_state": self.ac.state_dict(),
         }
@@ -457,4 +471,5 @@ class SafeLagrangianPPOAgent:
         agent.encoder.load_state_dict(payload["encoder_state"])
         agent.ac.load_state_dict(payload["ac_state"])
         agent.lambda_sla = float(payload.get("lambda_sla", 0.0))
+        agent.total_episodes_trained = int(payload.get("total_episodes_trained", 0))
         return agent

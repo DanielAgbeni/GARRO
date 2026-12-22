@@ -65,7 +65,8 @@ WA_LINKS: tuple[LinkSpec, ...] = (
     LinkSpec(10, 11, 10_000.0, 6.4, "domestic_backhaul", "NG-Central-Corridor", 1.8),
     LinkSpec(8, 7, 20_000.0, 2.4, "domestic_backhaul", "QuaIboe-PHC-Backhaul", 1.2),
     LinkSpec(8, 11, 10_000.0, 7.8, "domestic_backhaul", "NG-East-Corridor", 1.8),
-    LinkSpec(11, 12, 8_000.0, 6.5, "domestic_backhaul", "NG-North-Backhaul", 2.0),
+    LinkSpec(11, 12, 12_000.0, 6.5, "domestic_backhaul", "NG-North-Backhaul", 2.0),
+    LinkSpec(9, 12, 12_000.0, 9.8, "domestic_backhaul", "NG-WestNorth-Ring", 1.9),
     # West African Regional Coastal Subsea Segments
     LinkSpec(6, 13, 20_000.0, 6.8, "subsea_cable", "MainOne-WestAfrica", 4.5),
     LinkSpec(13, 14, 20_000.0, 7.2, "subsea_cable", "MainOne-WestAfrica", 4.5),

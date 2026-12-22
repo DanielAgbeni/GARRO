@@ -35,6 +35,7 @@ class GrayBoxSafetyShield:
         demand_mbps: float,
         prev_weights: np.ndarray | None = None,
         steps_since_last_change: int = 999,
+        link_loss_ratio: np.ndarray | None = None,
     ) -> ShieldDecision:
         """Project proposed split weights onto safe, non-flapping feasible simplex."""
         k_total = len(proposed_weights)
@@ -120,7 +121,26 @@ class GrayBoxSafetyShield:
                 intervened = True
                 reasons.append("capacity_cap_projection")
 
-        # 3. Route-flap hold-down & hysteresis damping when previous split is alive
+        # 2b. Brownout loss avoidance: shift traffic off degraded brownout paths (>0.8% loss)
+        # when healthy low-loss paths exist (prevents holding on degraded subsea/optic spans).
+        path_loss_max = np.zeros(k_total, dtype=np.float32)
+        if link_loss_ratio is not None:
+            for k in range(n_cand):
+                if alive_mask[k] and path_edge_indices[k]:
+                    path_loss_max[k] = max(float(link_loss_ratio[e]) for e in path_edge_indices[k])
+            clean_paths = alive_mask & (path_loss_max < 0.008) & (path_base_mlu < self.cfg.max_safe_utilization)
+            brownout_used = alive_mask & (w > 0.05) & (path_loss_max >= 0.008)
+            if np.any(brownout_used) and np.any(clean_paths):
+                # Keep at most 10% probe on degraded brownout link; shift 90% to clean headroom
+                shifted = np.where(brownout_used, w * 0.10, w)
+                freed = float(w.sum() - shifted.sum())
+                clean_headroom = np.where(clean_paths, np.maximum(path_headroom_mbps, 1.0), 0.0)
+                shifted += freed * (clean_headroom / max(float(clean_headroom.sum()), 1e-9))
+                w = (shifted / max(float(shifted.sum()), 1e-9)).astype(np.float32)
+                intervened = True
+                reasons.append("brownout_loss_diversion")
+
+        # 3. Route-flap hold-down & hysteresis damping when previous split is healthy & clean
         if prev_weights is not None and len(prev_weights) == k_total:
             prev_alive = not np.any((~alive_mask) & (prev_weights > 1e-4))
             prev_proj_mlu = self._projected_mlu(
@@ -129,17 +149,25 @@ class GrayBoxSafetyShield:
             new_proj_mlu = self._projected_mlu(
                 w, path_edge_indices, link_load_mbps, safe_cap, demand_mbps, n_cand
             )
-            prev_safe = prev_alive and (prev_proj_mlu <= self.cfg.max_safe_utilization)
+            prev_loss_weighted = float(np.sum(prev_weights[:n_cand] * path_loss_max[:n_cand]))
+            new_loss_weighted = float(np.sum(w[:n_cand] * path_loss_max[:n_cand]))
+            prev_clean = prev_loss_weighted < 0.008
+            prev_safe = prev_alive and prev_clean and (prev_proj_mlu <= self.cfg.max_safe_utilization)
 
             if prev_alive and not np.allclose(w, prev_weights, atol=1e-3):
                 gain = prev_proj_mlu - new_proj_mlu
-                if prev_safe and steps_since_last_change < self.cfg.min_hold_ticks:
+                loss_improvement = prev_loss_weighted - new_loss_weighted
+                if (
+                    prev_safe
+                    and steps_since_last_change < self.cfg.min_hold_ticks
+                    and loss_improvement < 0.005
+                ):
                     w = prev_weights.astype(np.float32).copy()
                     intervened = True
                     reasons.append("min_hold_flap_damping")
-                elif gain < self.cfg.flap_hysteresis_gain:
-                    # Do not churn an alive allocation unless the new split delivers a
-                    # meaningful congestion reduction (>= flap_hysteresis_gain).
+                elif gain < self.cfg.flap_hysteresis_gain and loss_improvement < 0.005:
+                    # Do not churn an alive allocation unless the new split reduces
+                    # bottleneck utilization (>= flap_hysteresis_gain) or loss (>= 0.5%).
                     w = prev_weights.astype(np.float32).copy()
                     intervened = True
                     reasons.append("hysteresis_flap_damping")

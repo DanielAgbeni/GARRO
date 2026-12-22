@@ -66,11 +66,16 @@ def test_twin_stateful_flow_persistence_across_steps() -> None:
     assert obs.ndim == 1
     assert len(twin.candidate_paths) >= 2
 
-    # Force 100% weight onto candidate path 0 vs candidate path 1 from identical seed
+    # Force 100% weight onto candidate path 0 vs candidate path 1 on a guaranteed
+    # Tier-2 elephant corridor (0=LOS-MDXI -> 17=LON-EQX) from identical seed.
     twin_a = StatefulRoutingTwin(cfg)
     twin_b = StatefulRoutingTwin(cfg)
     twin_a.reset(seed=202)
     twin_b.reset(seed=202)
+    for t in (twin_a, twin_b):
+        t.current_src, t.current_dst = 0, 17
+        t.candidate_paths = t.all_paths[(0, 17)]
+        t._sync_graph_attributes()
 
     # Step 1: diverge routing choice
     w_path0 = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)

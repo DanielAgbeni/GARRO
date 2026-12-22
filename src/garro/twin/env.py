@@ -588,12 +588,15 @@ class StatefulRoutingTwin(gym.Env[np.ndarray, int | np.ndarray]):
         route_flapped: bool,
         flow_stats: dict[str, float],
     ) -> tuple[float, dict[str, float]]:
-        """Evaluate ground-truth NOC KPIs and preference-conditioned reward."""
+        """Evaluate demand-weighted ground-truth NOC KPIs and preference-conditioned reward."""
         edge_total_delay = self.effective_delay_ms + self.true_queuing_delay_ms
+        snap = self._latest_snapshot
 
-        # Collect end-to-end delays & loss across sampled demand pairs for P95/P99 tail distribution
+        # Collect traffic-weighted delays & packet loss using the exact post-failover
+        # split weights actually forwarded on the data plane.
         pair_delays: list[float] = []
         pair_losses: list[float] = []
+        pair_weights: list[float] = []
         for s_i in self.workload.demand_indices:
             for d_i in self.workload.demand_indices:
                 if s_i == d_i:
@@ -602,7 +605,16 @@ class StatefulRoutingTwin(gym.Env[np.ndarray, int | np.ndarray]):
                 p_edges_list = self.path_edge_indices.get(p_key, [])
                 if not p_edges_list:
                     continue
-                w = self.active_splits.get(p_key, self.ecmp_weights_map[p_key])
+                dem = float(snap.demand_mbps[s_i, d_i]) if snap is not None else 1.0
+                if dem <= 1e-6:
+                    continue
+                is_ele = bool(snap.is_elephant[s_i, d_i]) if snap is not None else True
+                raw_w = (
+                    self.active_splits.get(p_key, self.ecmp_weights_map[p_key])
+                    if is_ele
+                    else self.ecmp_weights_map[p_key]
+                )
+                w = self._normalize_split_action(raw_w, p_key)
                 d_acc = 0.0
                 l_acc = 0.0
                 for k_idx, e_list in enumerate(p_edges_list):
@@ -617,26 +629,35 @@ class StatefulRoutingTwin(gym.Env[np.ndarray, int | np.ndarray]):
                     l_acc += wk * (1.0 - p_surv)
                 pair_delays.append(d_acc)
                 pair_losses.append(l_acc * 100.0)
+                pair_weights.append(dem)
 
         delays_arr = np.array(pair_delays or [1.0], dtype=np.float64)
         losses_arr = np.array(pair_losses or [0.0], dtype=np.float64)
+        w_arr = np.array(pair_weights or [1.0], dtype=np.float64)
+        w_sum = max(float(w_arr.sum()), 1e-9)
 
-        mean_lat_ms = float(np.mean(delays_arr))
-        p95_lat_ms = float(np.percentile(delays_arr, 95))
-        p99_lat_ms = float(np.percentile(delays_arr, 99))
-        mean_loss_pct = float(np.mean(losses_arr))
+        # Demand-weighted mean latency & total dropped-byte loss ratio + weighted P95/P99
+        mean_lat_ms = float(np.sum(delays_arr * w_arr) / w_sum)
+        mean_loss_pct = float(np.sum(losses_arr * w_arr) / w_sum)
+        sort_idx = np.argsort(delays_arr)
+        cum_w = np.cumsum(w_arr[sort_idx]) / w_sum
+        p95_lat_ms = float(delays_arr[sort_idx[min(int(np.searchsorted(cum_w, 0.95)), len(sort_idx) - 1)]])
+        p99_lat_ms = float(delays_arr[sort_idx[min(int(np.searchsorted(cum_w, 0.99)), len(sort_idx) - 1)]])
+
         up_utils = self.true_utilization[self.link_up_mask]
         mlu_ratio = float(np.max(up_utils)) if len(up_utils) > 0 else 1.5
         mlu_pct = mlu_ratio * 100.0
 
-        # Active routed commodity metrics for local credit assignment
+        # Active routed commodity metrics for crisp local credit assignment
         active_edges = self.path_edge_indices.get(pair, [])
         active_delay_ms = mean_lat_ms
         active_loss_pct = mean_loss_pct
+        active_mlu_ratio = mlu_ratio
         active_cost_norm = 0.0
         if active_edges:
             active_delay_ms = 0.0
             active_loss_pct = 0.0
+            active_mlu_ratio = 0.0
             for k_idx, e_list in enumerate(active_edges):
                 wk = float(applied_weights[k_idx])
                 if wk <= 1e-6:
@@ -644,10 +665,13 @@ class StatefulRoutingTwin(gym.Env[np.ndarray, int | np.ndarray]):
                 active_delay_ms += wk * sum(float(edge_total_delay[e]) for e in e_list)
                 surv = 1.0
                 c_sum = 0.0
+                p_max_u = 0.0
                 for e in e_list:
                     surv *= 1.0 - float(self.true_packet_loss[e])
                     c_sum += float(self.transit_cost_per_gbps[e])
+                    p_max_u = max(p_max_u, float(self.true_utilization[e]))
                 active_loss_pct += wk * (1.0 - surv) * 100.0
+                active_mlu_ratio += wk * p_max_u
                 active_cost_norm += wk * min(c_sum / 20.0, 1.5)
 
         # Total transit expenditure rate ($/hr equivalent scaled)
@@ -661,12 +685,16 @@ class StatefulRoutingTwin(gym.Env[np.ndarray, int | np.ndarray]):
             or (mlu_ratio > 0.98)
         )
 
-        # Normalized multi-objective costs in [0, ~1.5]
-        lat_scale = 120.0 if self.cfg.twin.topology != "cloud_leaf_spine" else 12.0
-        c_lat = 0.55 * (active_delay_ms / lat_scale) + 0.45 * (p99_lat_ms / lat_scale)
-        c_loss = min((0.6 * active_loss_pct + 0.4 * mean_loss_pct) / 5.0, 2.0)
-        c_mlu = mlu_ratio + max(0.0, mlu_ratio - 0.85) * 2.0
-        c_cost = 0.65 * active_cost_norm + 0.35 * min(transit_cost_usd / 250.0, 1.5)
+        # Normalized multi-objective costs centered on controllable active-flow outcomes
+        lat_scale = 110.0 if self.cfg.twin.topology != "cloud_leaf_spine" else 10.0
+        c_lat = 0.80 * (active_delay_ms / lat_scale) + 0.20 * (p99_lat_ms / lat_scale)
+        c_loss = min((0.80 * active_loss_pct + 0.20 * mean_loss_pct) / 4.0, 2.5)
+        c_mlu = (
+            0.75 * active_mlu_ratio
+            + 0.25 * mlu_ratio
+            + max(0.0, active_mlu_ratio - 0.85) * 2.5
+        )
+        c_cost = 0.85 * active_cost_norm + 0.15 * min(transit_cost_usd / 250.0, 1.5)
         c_flap = 1.0 if route_flapped else 0.0
 
         pref = self.preference

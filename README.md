@@ -91,23 +91,24 @@ Open **`http://127.0.0.1:8090`** to switch live between **West-Africa Subsea + I
 All benchmarks run under synchronized episode seeds with **2-tick control-plane telemetry lag** against **OSPF**, **ECMP**, **Hedera (NSDI)**, **SSDO (USENIX NSDI '26)**, and an omniscient zero-lag **HiGHS LP-Oracle**.
 
 ### Cloud Leaf-Spine Pod ($k=4$) — Spine Optic Failure
-| Policy | Max Link Util (%) | Packet Loss (%) | Route Flaps / Run | Key Takeaway |
-| :--- | ---: | ---: | ---: | :--- |
-| **LP-Oracle** *(omniscient)* | 123.5% | 16.27% | 101.7 | Theoretical 0-lag lower bound |
-| **GARRO-v2** *(2-tick lag)* | **126.6%** | **17.87%** | **54.0** | **-62% loss vs OSPF; -46% flaps vs Hedera** |
-| **Hedera** *(greedy)* | 136.2% | 20.79% | 99.7 | Oscillates under stale telemetry |
-| **SSDO-NSDI26** | 137.8% | 22.22% | 117.7 | High control churn under lag |
-| **ECMP** | 137.9% | 23.17% | 18.3 | Blind to asymmetric brownouts |
-| **OSPF** | 145.8% | 47.02% | 45.0 | Severe core congestion |
+| Policy | P99 Lat (ms) | Max Link Util (%) | Packet Loss (%) | SLA Viol (%) | Route Flaps / Run | Key Takeaway |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| **LP-Oracle** *(omniscient)* | 2.32 | 74.4% | 0.129% | 3.1% | 100.0 | Theoretical 0-lag lower bound |
+| **GARRO-v2** *(2-tick lag)* | **2.24** | **75.7%** | **0.178%** | **4.2%** | **32.7** | **-96.7% loss vs OSPF; -66% flaps vs Hedera** |
+| **ECMP** *(hardware hash)* | 2.25 | 84.0% | 0.400% | 17.7% | 18.0 | Blind to asymmetric brownouts |
+| **Hedera** *(greedy)* | 2.43 | 85.7% | 0.570% | 20.8% | 95.7 | Oscillates under stale telemetry |
+| **SSDO-NSDI26** | 2.32 | 88.2% | 0.748% | 20.8% | 127.0 | High control churn under lag |
+| **OSPF** *(shortest path)* | 2.48 | 105.4% | 5.367% | 60.4% | 43.3 | Severe core congestion |
 
-### West-Africa 24h CSV Replay (`wa_equinix_ixpn_24h_sample.csv`)
+### West-Africa 24h CSV Replay (`wa_equinix_ixpn_24h_sample.csv`, `ixpn_cost_saver`)
 | Policy | P99 Latency (ms) | Max Link Util (%) | Packet Loss (%) | Flaps | Transit Cost |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **GARRO-v2** | **70.94** | **97.6%** | **4.674%** | **11.0** | **$385.85** |
-| **Hedera** | 70.94 | 98.4% | 4.674% | 16.0 | $390.42 |
-| **SSDO-NSDI26** | 85.10 | 97.9% | 4.788% | 24.0 | $391.80 |
-| **OSPF** | 70.95 | 101.9% | 4.910% | 9.0 | $385.80 |
-| **ECMP** | 70.95 | 104.9% | 5.100% | 1.0 | $384.69 |
+| **GARRO-v2** | **66.39** | **71.1%** | **3.464%** | **12.0** | **$200.83** |
+| **LP-Oracle** | 65.51 | 71.5% | 3.464% | 15.0 | $201.67 |
+| **OSPF** | 65.38 | 71.4% | 3.464% | 9.0 | $201.98 |
+| **ECMP** | 65.38 | 73.6% | 3.464% | 1.0 | $200.98 |
+| **Hedera** | 66.18 | 70.7% | 3.464% | 18.0 | $205.93 |
+| **SSDO-NSDI26** | 65.64 | 71.2% | 3.466% | 26.0 | $207.17 |
 
 ---
 

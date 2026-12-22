@@ -100,9 +100,26 @@ def test_gray_box_safety_shield_blocks_cut_links_overloads_and_flaps() -> None:
     assert "hold" in held.reason.lower() or "hysteresis" in held.reason.lower()
     assert np.allclose(held.weights, prev_w)
 
+    # Brownout diversion: shield must NOT hold on a 3.5% loss subsea brownout link
+    brownout_loss = np.array([0.0, 0.0, 0.035, 0.0, 0.0, 0.0], dtype=np.float32)
+    diverted = shield.enforce(
+        proposed_weights=np.array([0.0, 0.9, 0.1, 0.0], dtype=np.float32),
+        path_edge_indices=path_edges,
+        link_load_mbps=light_load,
+        link_capacity_mbps=link_cap,
+        link_up_mask=all_up,
+        demand_mbps=500.0,
+        prev_weights=np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32),
+        steps_since_last_change=0,
+        link_loss_ratio=brownout_loss,
+    )
+    assert diverted.intervened
+    assert "brownout_loss_diversion" in diverted.reason
+    assert diverted.weights[2] > diverted.weights[1]
+
 
 def test_short_training_loop_checkpoint_roundtrip_and_zero_shot_k8(tmp_path: Path) -> None:
-    """Train briefly on Leaf-Spine k=4, save/load checkpoint, and run zero-shot on k=8."""
+    """Train briefly on Leaf-Spine k=4, verify non-repeating episodes, save/load, and run zero-shot on k=8."""
     cfg_k4 = GarroConfig().with_overrides(
         twin={
             "topology": "cloud_leaf_spine",
@@ -113,15 +130,20 @@ def test_short_training_loop_checkpoint_roundtrip_and_zero_shot_k8(tmp_path: Pat
     )
     twin_k4 = StatefulRoutingTwin(cfg_k4)
     agent = SafeLagrangianPPOAgent(cfg_k4)
-    metrics = agent.train_episodes(twin_k4, episodes=3)
-    assert len(metrics["episode_rewards"]) == 3
-    assert "lambda_sla" in metrics
+    m1 = agent.train_episodes(twin_k4, episodes=2)
+    m2 = agent.train_episodes(twin_k4, episodes=2)
+    assert len(m1["episode_rewards"]) == 2
+    assert len(m2["episode_rewards"]) == 2
+    assert agent.total_episodes_trained == 4
+    assert m1["lambda_sla"] <= 2.5
+    assert m2["lambda_sla"] <= 2.5
 
     ckpt = tmp_path / "garro_v2_test.pt"
     agent.save(ckpt)
     assert ckpt.is_file()
 
     loaded = SafeLagrangianPPOAgent.load(ckpt, config=cfg_k4)
+    assert loaded.total_episodes_trained == 4
     # Zero-shot topology scale test: run k=4 trained model directly on 80-switch k=8 Clos!
     cfg_k8 = cfg_k4.with_overrides(twin={"leaf_spine_k": 8})
     twin_k8 = StatefulRoutingTwin(cfg_k8)
